@@ -36,6 +36,7 @@ helm upgrade --install agentregistry \
   --set oidc.issuer="$KEYCLOAK_ISSUER" \
   --set oidc.clientId="ar-backend" \
   --set oidc.clientSecret="$AR_BACKEND_SECRET" \
+  --set oidc.superuserRole="admins" \
   --wait \
   --timeout 10m
 

@@ -46,6 +46,18 @@ KAGENT_BACKEND_SECRET=$(curl -sf \
   -H "Authorization: Bearer $ADMIN_TOKEN" \
   | jq -r '.value')
 
+echo "==> Installing kagent-enterprise CRDs v$KAGENT_HELM_VERSION"
+# The AccessPolicy CRD lives in a separate chart (kagent-enterprise-crds).
+# Without this step, `kubectl apply -f k8s/access-policies/` fails with
+# "no kind AccessPolicy registered".
+helm upgrade --install kagent-crds \
+  "oci://us-docker.pkg.dev/solo-public/kagent-enterprise-helm/charts/kagent-enterprise-crds" \
+  --version "$KAGENT_HELM_VERSION" \
+  --namespace "$KAGENT_NAMESPACE" \
+  --create-namespace \
+  --wait \
+  --timeout 2m
+
 echo "==> Installing kagent-enterprise v$KAGENT_HELM_VERSION"
 echo "    OIDC issuer: $KEYCLOAK_ISSUER"
 
