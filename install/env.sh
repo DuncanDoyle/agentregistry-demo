@@ -5,8 +5,9 @@
 export KEYCLOAK_VERSION="26.1.3"
 export AGENTREGISTRY_HELM_VERSION="2026.5.4"
 # Verify the latest kagent-enterprise version with:
-# helm show chart oci://us-docker.pkg.dev/solo-public/kagent-enterprise-helm/charts/kagent-enterprise
-export KAGENT_HELM_VERSION="2026.5.3"
+# gcloud artifacts tags list --repository=kagent-enterprise-helm --location=us --project=solo-public --package="charts/kagent-enterprise"
+# The chart uses semver (e.g. 0.4.5), not calver.
+export KAGENT_HELM_VERSION="0.4.5"
 
 export KEYCLOAK_NAMESPACE="keycloak"
 export AGENTREGISTRY_NAMESPACE="agentregistry-system"
