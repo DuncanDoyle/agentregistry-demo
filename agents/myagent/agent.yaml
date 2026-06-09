@@ -1,0 +1,18 @@
+apiVersion: ar.dev/v1alpha1
+kind: Agent
+metadata:
+  name: myagent
+spec:
+  description: "ADK dice-rolling agent powered by Gemini 2.5 Flash"
+  image: docker.io/${DOCKER_USERNAME}/myagent:latest
+  runtime:
+    framework: adk
+    model: gemini-2.5-flash
+  mcpServers:
+    - name: myecho-mcp
+  env:
+    - name: GOOGLE_API_KEY
+      valueFrom:
+        secretKeyRef:
+          name: google-api-key
+          key: GOOGLE_API_KEY

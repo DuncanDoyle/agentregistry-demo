@@ -1,0 +1,13 @@
+[tool.poetry]
+name = "myagent"
+version = "0.1.0"
+description = "ADK dice-rolling agent for the AgentRegistry demo"
+authors = []
+
+[tool.poetry.dependencies]
+python = "^3.12"
+google-adk = "^1.0"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
