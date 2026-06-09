@@ -1,0 +1,8 @@
+apiVersion: ar.dev/v1alpha1
+kind: MCPServer
+metadata:
+  name: myecho-mcp
+spec:
+  description: "Echo MCP server — returns any message unchanged"
+  image: docker.io/${DOCKER_USERNAME}/myecho-mcp:latest
+  transport: stdio
