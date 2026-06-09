@@ -4,6 +4,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(dirname "$SCRIPT_DIR")"
 source "$SCRIPT_DIR/env.sh"
+# agentregistry-enterprise does not require SOLO_LICENSE_KEY (only kagent-enterprise does).
+# config.env is therefore not sourced here.
 
 KEYCLOAK_IP=$(kubectl get svc keycloak -n "$KEYCLOAK_NAMESPACE" -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
 KEYCLOAK_ISSUER="http://$KEYCLOAK_IP:8080/realms/agentregistry"
