@@ -183,12 +183,20 @@ echo "==> Creating users: admin-user, dev-user"
 
 kc_post "/admin/realms/$REALM/users" '{
   "username": "admin-user",
+  "email": "admin-user@demo.local",
+  "firstName": "Admin",
+  "lastName": "User",
+  "emailVerified": true,
   "enabled": true,
   "credentials": [{"type":"password","value":"password","temporary":false}]
 }'
 
 kc_post "/admin/realms/$REALM/users" '{
   "username": "dev-user",
+  "email": "dev-user@demo.local",
+  "firstName": "Dev",
+  "lastName": "User",
+  "emailVerified": true,
   "enabled": true,
   "credentials": [{"type":"password","value":"password","temporary":false}]
 }'
