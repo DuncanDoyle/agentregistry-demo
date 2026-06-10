@@ -62,11 +62,18 @@ curl -s -H "Authorization: Bearer $TOKEN" http://localhost:12121/v0/mcpservers \
       delete_resource "/v0/mcpservers/$name_tag" "mcpserver/$name_tag"
     done
 
-echo "==> Deleting runtimes"
+echo "==> Deleting runtimes (skipping built-ins: kubernetes-default, local, virtual-default)"
+# The AgentRegistry server creates kubernetes-default, local, and virtual-default at startup.
+# Deleting them requires a server restart to restore — skip them.
+BUILTIN_RUNTIMES="kubernetes-default local virtual-default"
 curl -s -H "Authorization: Bearer $TOKEN" http://localhost:12121/v0/runtimes 2>/dev/null \
   | jq -r '.items[]?.metadata.name' \
   | while read -r name; do
-      delete_resource "/v0/runtimes/$name" "runtime/$name"
+      if echo "$BUILTIN_RUNTIMES" | grep -qw "$name"; then
+        echo "    runtime/$name (skipped — built-in)"
+      else
+        delete_resource "/v0/runtimes/$name" "runtime/$name"
+      fi
     done
 
 echo ""
