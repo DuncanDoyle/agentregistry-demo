@@ -64,16 +64,7 @@ push_image() {
   fi
 }
 
-# --- Agent ---
-
-echo "==> Building agent image: $DOCKER_USERNAME/myagent:latest"
-docker build -t "$DOCKER_USERNAME/myagent:latest" "$ROOT_DIR/agents/myagent/"
-push_image "$DOCKER_USERNAME/myagent:latest"
-
-echo "==> Publishing myagent to catalog"
-registry_apply "$ROOT_DIR/agents/myagent/agent.yaml" "myagent"
-
-# --- MCP server ---
+# --- MCP server first (myagent depends on myecho-mcp; publish dependency before dependent) ---
 
 echo "==> Building MCP server image: $DOCKER_USERNAME/myecho-mcp:latest"
 docker build -t "$DOCKER_USERNAME/myecho-mcp:latest" "$ROOT_DIR/mcp/myecho-mcp/"
@@ -81,6 +72,15 @@ push_image "$DOCKER_USERNAME/myecho-mcp:latest"
 
 echo "==> Publishing myecho-mcp to catalog"
 registry_apply "$ROOT_DIR/mcp/myecho-mcp/mcp.yaml" "myecho-mcp"
+
+# --- Agent (published after MCP server so its mcpServers reference resolves) ---
+
+echo "==> Building agent image: $DOCKER_USERNAME/myagent:latest"
+docker build -t "$DOCKER_USERNAME/myagent:latest" "$ROOT_DIR/agents/myagent/"
+push_image "$DOCKER_USERNAME/myagent:latest"
+
+echo "==> Publishing myagent to catalog"
+registry_apply "$ROOT_DIR/agents/myagent/agent.yaml" "myagent"
 
 echo ""
 echo "==> Catalog publish complete"
