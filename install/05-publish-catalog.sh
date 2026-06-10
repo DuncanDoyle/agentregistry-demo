@@ -10,6 +10,7 @@ if [[ -z "${DOCKER_USERNAME:-}" ]]; then
   echo "ERROR: DOCKER_USERNAME is not set in config.env" >&2
   exit 1
 fi
+export DOCKER_USERNAME  # must be exported so envsubst can substitute it in YAML files
 
 # Verify port-forward is active
 echo "==> Checking registry reachability at http://localhost:12121"
