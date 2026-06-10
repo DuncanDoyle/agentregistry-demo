@@ -1,0 +1,26 @@
+# AccessPolicy: allow users in the "developers" Keycloak group to invoke myagent.
+# Applied via: envsubst < k8s/access-policies/developers-policy.yaml | kubectl apply -n kagent -f -
+#
+# ${KEYCLOAK_IP} is substituted at apply time by script 07 using envsubst,
+# the same pattern used by agent.yaml and mcp.yaml.
+#
+# This resource lives in the "kagent" namespace — the same namespace as the
+# Agent resource it protects. It requires the kagent-enterprise-crds chart
+# to be installed (see docs/DISCOVERIES.md section 5).
+apiVersion: policy.kagent-enterprise.solo.io/v1alpha1
+kind: AccessPolicy
+metadata:
+  name: developers-allow-myagent
+  namespace: kagent
+spec:
+  action: ALLOW
+  from:
+    subjects:
+      - kind: UserGroup
+        userGroup:
+          claimName: groups
+          claimValue: developers
+          issuer: http://${KEYCLOAK_IP}:8080/realms/agentregistry
+  targetRef:
+    kind: Agent
+    name: myagent

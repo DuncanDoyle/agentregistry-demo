@@ -1,0 +1,14 @@
+# Runtime resource for the in-cluster kagent runtime.
+# Applied via: arctl apply -f k8s/runtime-kagent.yaml
+# NOT kubectl apply — this resource is stored in the agentregistry server's
+# internal PostgreSQL database, not in the Kubernetes API server.
+#
+# spec.config is intentionally empty: the agentregistry server uses its
+# ambient in-cluster kubeconfig when running in the same cluster as kagent.
+apiVersion: ar.dev/v1alpha1
+kind: Runtime
+metadata:
+  name: kagent
+  namespace: agentregistry-system
+spec:
+  type: Kubernetes
