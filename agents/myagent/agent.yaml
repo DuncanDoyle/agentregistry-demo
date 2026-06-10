@@ -1,7 +1,13 @@
-agentName: myagent
-image: docker.io/${DOCKER_USERNAME}/myagent:latest
-language: python
-framework: adk
-modelProvider: gemini
-modelName: gemini-2.5-flash
-description: "ADK dice-rolling agent powered by Gemini 2.5 Flash"
+apiVersion: ar.dev/v1alpha1
+kind: Agent
+metadata:
+  name: myagent
+spec:
+  description: "ADK dice-rolling agent powered by Gemini 2.5 Flash"
+  modelProvider: gemini
+  modelName: gemini-2.5-flash
+  source:
+    image: docker.io/${DOCKER_USERNAME}/myagent:latest
+  mcpServers:
+    - kind: MCPServer
+      name: myecho-mcp

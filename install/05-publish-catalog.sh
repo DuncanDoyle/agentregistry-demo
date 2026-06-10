@@ -19,21 +19,39 @@ if ! curl -s --max-time 3 http://localhost:12121 -o /dev/null; then
   exit 1
 fi
 
-# Obtain a Keycloak token and set it for all subsequent arctl calls.
-# arctl reads auth from ARCTL_API_TOKEN; the registry URL from ARCTL_API_BASE_URL.
+# Obtain a Keycloak token for all subsequent registry API calls.
+# AgentRegistry accepts the OIDC token directly as a Bearer token.
 echo "==> Obtaining Keycloak token for admin-user"
 KEYCLOAK_IP=$(kubectl get svc keycloak -n "$KEYCLOAK_NAMESPACE" -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
-ARCTL_API_TOKEN=$(curl -sf \
+if [[ -z "$KEYCLOAK_IP" ]]; then
+  echo "ERROR: Cannot resolve Keycloak service IP. Has script 01 been run?" >&2
+  exit 1
+fi
+
+REGISTRY_TOKEN=$(curl -sf \
   "http://$KEYCLOAK_IP:8080/realms/agentregistry/protocol/openid-connect/token" \
   -d "client_id=ar-cli-password" \
   -d "username=admin-user" \
   -d "password=password" \
-  -d "grant_type=password" | jq -r '.access_token')
-export ARCTL_API_TOKEN
-export ARCTL_API_BASE_URL="http://localhost:12121"
+  -d "grant_type=password" | jq -r '.access_token') || {
+  echo "ERROR: Failed to obtain Keycloak token. Is Keycloak running and realm configured?" >&2
+  exit 1
+}
 
-# --- Helper: build image and either load into minikube or push to Docker Hub ---
+# Helper: POST a YAML resource to the registry via /v0/apply
+registry_apply() {
+  local yaml_file="$1"
+  local label="$2"
+  local response
+  response=$(envsubst < "$yaml_file" | curl -sf \
+    -X POST "http://localhost:12121/v0/apply" \
+    -H "Authorization: Bearer $REGISTRY_TOKEN" \
+    -H "Content-Type: application/yaml" \
+    --data-binary @-)
+  echo "    $label: $(echo "$response" | jq -r '.results[0].name // "applied"' 2>/dev/null)"
+}
 
+# Helper: build then load into minikube or push to Docker Hub
 push_image() {
   local image="$1"
   if [[ -n "${MINIKUBE_PROFILE:-}" ]]; then
@@ -52,12 +70,7 @@ docker build -t "$DOCKER_USERNAME/myagent:latest" "$ROOT_DIR/agents/myagent/"
 push_image "$DOCKER_USERNAME/myagent:latest"
 
 echo "==> Publishing myagent to catalog"
-# agent.yaml uses ${DOCKER_USERNAME} — render it in place, publish, then restore
-AGENT_YAML="$ROOT_DIR/agents/myagent/agent.yaml"
-cp "$AGENT_YAML" "${AGENT_YAML}.bak"
-envsubst < "${AGENT_YAML}.bak" > "$AGENT_YAML"
-arctl agent publish "$ROOT_DIR/agents/myagent/" --overwrite
-mv "${AGENT_YAML}.bak" "$AGENT_YAML"
+registry_apply "$ROOT_DIR/agents/myagent/agent.yaml" "myagent"
 
 # --- MCP server ---
 
@@ -66,10 +79,7 @@ docker build -t "$DOCKER_USERNAME/myecho-mcp:latest" "$ROOT_DIR/mcp/myecho-mcp/"
 push_image "$DOCKER_USERNAME/myecho-mcp:latest"
 
 echo "==> Publishing myecho-mcp to catalog"
-arctl mcp publish "$ROOT_DIR/mcp/myecho-mcp/" \
-  --type oci \
-  --package-id "docker.io/$DOCKER_USERNAME/myecho-mcp:latest" \
-  --overwrite
+registry_apply "$ROOT_DIR/mcp/myecho-mcp/mcp.yaml" "myecho-mcp"
 
 echo ""
 echo "==> Catalog publish complete"
