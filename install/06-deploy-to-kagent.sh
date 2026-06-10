@@ -10,11 +10,12 @@ if [[ -z "${GOOGLE_API_KEY:-}" ]]; then
   echo "ERROR: GOOGLE_API_KEY is not set in config.env" >&2
   exit 1
 fi
+export GOOGLE_API_KEY  # must be exported so envsubst can substitute it in deployment YAMLs
 
 # Requires an active arctl session from script 05 (arctl login persists a token on disk).
 # If the token has expired since running 05, re-run 05-publish-catalog.sh first.
 
-# Verify port-forward is active — arctl deploy talks to the registry at :12121
+# Verify port-forward is active — registry API calls go to :12121
 echo "==> Checking registry reachability at http://localhost:12121"
 if ! curl -s --max-time 3 http://localhost:12121 -o /dev/null; then
   echo "ERROR: AgentRegistry is not reachable at http://localhost:12121" >&2
@@ -22,9 +23,38 @@ if ! curl -s --max-time 3 http://localhost:12121 -o /dev/null; then
   exit 1
 fi
 
+echo "==> Obtaining Keycloak token for admin-user"
+KEYCLOAK_IP=$(kubectl get svc keycloak -n "$KEYCLOAK_NAMESPACE" -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+if [[ -z "$KEYCLOAK_IP" ]]; then
+  echo "ERROR: Cannot resolve Keycloak service IP. Has script 01 been run?" >&2
+  exit 1
+fi
+
+REGISTRY_TOKEN=$(curl -sf \
+  "http://$KEYCLOAK_IP:8080/realms/agentregistry/protocol/openid-connect/token" \
+  -d "client_id=ar-cli-password" \
+  -d "username=admin-user" \
+  -d "password=password" \
+  -d "grant_type=password" | jq -r '.access_token') || {
+  echo "ERROR: Failed to obtain Keycloak token." >&2
+  exit 1
+}
+
+# Helper: POST a YAML resource (with envsubst expansion) to the registry via /v0/apply
+registry_apply() {
+  local yaml_file="$1"
+  local label="$2"
+  local response
+  response=$(envsubst < "$yaml_file" | curl -sf \
+    -X POST "http://localhost:12121/v0/apply" \
+    -H "Authorization: Bearer $REGISTRY_TOKEN" \
+    -H "Content-Type: application/yaml" \
+    --data-binary @-)
+  echo "    $label: $(echo "$response" | jq -r '.results[0].name // "applied"' 2>/dev/null)"
+}
+
 # Create the google-api-key secret in the kagent namespace.
-# This secret is referenced by agent.yaml's secretKeyRef; kagent injects it into
-# the agent container when AgentRegistry instructs it to deploy.
+# The Deployment spec references this via spec.env; kagent injects it into the agent pod.
 echo "==> Creating google-api-key secret in $KAGENT_NAMESPACE"
 kubectl create secret generic google-api-key \
   --namespace="$KAGENT_NAMESPACE" \
@@ -33,19 +63,17 @@ kubectl create secret generic google-api-key \
 
 # Register the kagent runtime with AgentRegistry.
 # Runtime is an ar.dev/v1alpha1 resource stored in the agentregistry server DB.
-# It MUST be applied with arctl apply (NOT kubectl apply).
+# It MUST be applied via POST /v0/apply (NOT kubectl apply or arctl apply).
 echo "==> Registering kagent Runtime with AgentRegistry"
-arctl apply -f "$ROOT_DIR/k8s/runtime-kagent.yaml"
+registry_apply "$ROOT_DIR/k8s/runtime-kagent.yaml" "runtime/kagent"
 
-# Deploy from the AgentRegistry catalog through to the kagent runtime.
-# arctl deploy reads the catalog entry (which includes image + env spec) and
-# instructs kagent to start the workload. The instance then appears in the UI.
+# Create Deployment resources: AgentRegistry instructs kagent to start the workloads.
+# GOOGLE_API_KEY is injected via spec.env, expanded by envsubst before posting.
 echo "==> Deploying myagent via AgentRegistry → kagent"
-# Verify flag names with: arctl deploy --help
-arctl deploy myagent --runtime kagent
+registry_apply "$ROOT_DIR/k8s/deployments/myagent-deployment.yaml" "deployment/myagent"
 
 echo "==> Deploying myecho-mcp via AgentRegistry → kagent"
-arctl deploy myecho-mcp --runtime kagent
+registry_apply "$ROOT_DIR/k8s/deployments/myecho-mcp-deployment.yaml" "deployment/myecho-mcp"
 
 echo ""
 echo "==> Deployment complete"

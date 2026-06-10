@@ -1,0 +1,13 @@
+apiVersion: ar.dev/v1alpha1
+kind: Deployment
+metadata:
+  name: myagent
+spec:
+  targetRef:
+    kind: Agent
+    name: myagent
+  runtimeRef:
+    kind: Runtime
+    name: kagent
+  env:
+    GOOGLE_API_KEY: "${GOOGLE_API_KEY}"
