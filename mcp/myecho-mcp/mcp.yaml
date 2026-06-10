@@ -8,5 +8,9 @@ spec:
     package:
       registryType: oci
       identifier: docker.io/${DOCKER_USERNAME}/myecho-mcp:latest
+      runtimeHint: python3
+      runtimeArgs:
+        - -m
+        - myecho.server
       transport:
         type: stdio

@@ -12,4 +12,7 @@ COPY myagent/ ./myagent/
 
 ENV GOOGLE_GENAI_USE_VERTEXAI=false
 
-CMD ["adk", "api_server", "--host", "0.0.0.0", "--port", "8080", "myagent"]
+# "." tells ADK to scan the working directory for agent packages (finds myagent/).
+# Passing "myagent" instead would tell ADK to look *inside* myagent/ for sub-agents,
+# which finds nothing and results in an empty /list-apps.
+CMD ["adk", "api_server", "--host", "0.0.0.0", "--port", "8080", "."]
