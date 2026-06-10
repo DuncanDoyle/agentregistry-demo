@@ -11,6 +11,9 @@ if [[ -z "${GOOGLE_API_KEY:-}" ]]; then
   exit 1
 fi
 
+# Requires an active arctl session from script 05 (arctl login persists a token on disk).
+# If the token has expired since running 05, re-run 05-publish-catalog.sh first.
+
 # Verify port-forward is active — arctl deploy talks to the registry at :12121
 echo "==> Checking registry reachability at http://localhost:12121"
 if ! curl -s --max-time 3 http://localhost:12121 -o /dev/null; then

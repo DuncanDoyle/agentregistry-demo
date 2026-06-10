@@ -24,7 +24,7 @@ minikube (MetalLB)
 | `arctl` | `curl -fsSL https://raw.githubusercontent.com/agentregistry-dev/agentregistry/main/scripts/get-arctl \| bash` |
 | `envsubst` | macOS: `brew install gettext && brew link --force gettext` |
 | `jq`, `curl` | macOS: `brew install jq` |
-| `gcloud` | One-time: `gcloud auth configure-docker us-docker.pkg.dev` |
+| `gcloud` | One-time: `gcloud auth configure-docker us-docker.pkg.dev` then `gcloud auth print-access-token \| helm registry login -u oauth2accesstoken --password-stdin us-docker.pkg.dev` |
 | Google API key | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) |
 | Solo license key | Enterprise license for kagent |
 | Docker Hub account | Images are pushed here and pulled by the cluster |

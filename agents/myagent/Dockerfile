@@ -6,7 +6,7 @@ RUN pip install poetry==1.8.5 && \
     poetry config virtualenvs.create false
 
 COPY pyproject.toml poetry.lock* ./
-RUN poetry install --no-dev --no-interaction
+RUN poetry install --without dev --no-interaction
 
 COPY myagent/ ./myagent/
 
