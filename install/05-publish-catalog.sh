@@ -30,20 +30,27 @@ arctl login \
   --username admin-user \
   --password password
 
+push_image() {
+  local image="$1"
+  if [[ -n "${MINIKUBE_PROFILE:-}" ]]; then
+    echo "==> Loading $image into minikube (profile: $MINIKUBE_PROFILE)"
+    minikube image load "$image" -p "$MINIKUBE_PROFILE"
+  else
+    echo "==> Pushing $image to Docker Hub"
+    docker push "$image"
+  fi
+}
+
 echo "==> Building agent image: $DOCKER_USERNAME/myagent:latest"
 docker build -t "$DOCKER_USERNAME/myagent:latest" "$ROOT_DIR/agents/myagent/"
-
-echo "==> Pushing agent image"
-docker push "$DOCKER_USERNAME/myagent:latest"
+push_image "$DOCKER_USERNAME/myagent:latest"
 
 echo "==> Publishing myagent to catalog"
 envsubst < "$ROOT_DIR/agents/myagent/agent.yaml" | arctl apply -f -
 
 echo "==> Building MCP server image: $DOCKER_USERNAME/myecho-mcp:latest"
 docker build -t "$DOCKER_USERNAME/myecho-mcp:latest" "$ROOT_DIR/mcp/myecho-mcp/"
-
-echo "==> Pushing MCP server image"
-docker push "$DOCKER_USERNAME/myecho-mcp:latest"
+push_image "$DOCKER_USERNAME/myecho-mcp:latest"
 
 echo "==> Publishing myecho-mcp to catalog"
 envsubst < "$ROOT_DIR/mcp/myecho-mcp/mcp.yaml" | arctl apply -f -
