@@ -10,7 +10,7 @@ spec:
   persistentVolumeReclaimPolicy: Retain
   storageClassName: standard
   hostPath:
-    path: /data/keycloak-postgres
+    path: /var/lib/minikube/keycloak-postgres/data
     type: DirectoryOrCreate
 ---
 apiVersion: v1
