@@ -11,7 +11,7 @@ if [[ -z "${DOCKER_USERNAME:-}" ]]; then
   exit 1
 fi
 
-# Verify port-forward is active — curl without -f so any HTTP response (200, 404) counts
+# Verify port-forward is active
 echo "==> Checking registry reachability at http://localhost:12121"
 if ! curl -s --max-time 3 http://localhost:12121 -o /dev/null; then
   echo "ERROR: AgentRegistry is not reachable at http://localhost:12121" >&2
@@ -19,16 +19,20 @@ if ! curl -s --max-time 3 http://localhost:12121 -o /dev/null; then
   exit 1
 fi
 
-echo "==> Configuring arctl"
-arctl configure --url http://localhost:12121
+# Obtain a Keycloak token and set it for all subsequent arctl calls.
+# arctl reads auth from ARCTL_API_TOKEN; the registry URL from ARCTL_API_BASE_URL.
+echo "==> Obtaining Keycloak token for admin-user"
+KEYCLOAK_IP=$(kubectl get svc keycloak -n "$KEYCLOAK_NAMESPACE" -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+ARCTL_API_TOKEN=$(curl -sf \
+  "http://$KEYCLOAK_IP:8080/realms/agentregistry/protocol/openid-connect/token" \
+  -d "client_id=ar-cli-password" \
+  -d "username=admin-user" \
+  -d "password=password" \
+  -d "grant_type=password" | jq -r '.access_token')
+export ARCTL_API_TOKEN
+export ARCTL_API_BASE_URL="http://localhost:12121"
 
-# Verify flag names with: arctl login --help
-echo "==> Logging in as admin-user (password grant)"
-arctl login \
-  --grant-type password \
-  --client-id ar-cli-password \
-  --username admin-user \
-  --password password
+# --- Helper: build image and either load into minikube or push to Docker Hub ---
 
 push_image() {
   local image="$1"
@@ -41,19 +45,31 @@ push_image() {
   fi
 }
 
+# --- Agent ---
+
 echo "==> Building agent image: $DOCKER_USERNAME/myagent:latest"
 docker build -t "$DOCKER_USERNAME/myagent:latest" "$ROOT_DIR/agents/myagent/"
 push_image "$DOCKER_USERNAME/myagent:latest"
 
 echo "==> Publishing myagent to catalog"
-envsubst < "$ROOT_DIR/agents/myagent/agent.yaml" | arctl apply -f -
+# agent.yaml uses ${DOCKER_USERNAME} — render it in place, publish, then restore
+AGENT_YAML="$ROOT_DIR/agents/myagent/agent.yaml"
+cp "$AGENT_YAML" "${AGENT_YAML}.bak"
+envsubst < "${AGENT_YAML}.bak" > "$AGENT_YAML"
+arctl agent publish "$ROOT_DIR/agents/myagent/" --overwrite
+mv "${AGENT_YAML}.bak" "$AGENT_YAML"
+
+# --- MCP server ---
 
 echo "==> Building MCP server image: $DOCKER_USERNAME/myecho-mcp:latest"
 docker build -t "$DOCKER_USERNAME/myecho-mcp:latest" "$ROOT_DIR/mcp/myecho-mcp/"
 push_image "$DOCKER_USERNAME/myecho-mcp:latest"
 
 echo "==> Publishing myecho-mcp to catalog"
-envsubst < "$ROOT_DIR/mcp/myecho-mcp/mcp.yaml" | arctl apply -f -
+arctl mcp publish "$ROOT_DIR/mcp/myecho-mcp/" \
+  --type oci \
+  --package-id "docker.io/$DOCKER_USERNAME/myecho-mcp:latest" \
+  --overwrite
 
 echo ""
 echo "==> Catalog publish complete"
