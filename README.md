@@ -1,6 +1,6 @@
 # AgentRegistry Demo
 
-A reproducible local demo of **Solo Enterprise for AgentRegistry**, replicating the AI vision pitch.
+A reproducible local demo of **Solo Enterprise for AgentRegistry**.
 
 The demo shows the full agent lifecycle: scaffold → build → publish to catalog → deploy to kagent → chat → observe traces → demonstrate RBAC.
 
@@ -21,7 +21,7 @@ minikube (MetalLB)
 | `kubectl` | Configured for minikube context |
 | `helm` v3.14+ | |
 | `docker` | Docker Desktop running, logged in to Docker Hub |
-| `arctl` | `curl -fsSL https://raw.githubusercontent.com/agentregistry-dev/agentregistry/main/scripts/get-arctl \| bash` |
+| `arctl` | `curl -sSL https://storage.googleapis.com/agentregistry-enterprise/install.sh \| ARCTL_VERSION=v2026.6.0 sh && export PATH=$HOME/.arctl/bin:$PATH` |
 | `envsubst` | macOS: `brew install gettext && brew link --force gettext` |
 | `jq`, `curl` | macOS: `brew install jq` |
 | `gcloud` | One-time: `gcloud auth configure-docker us-docker.pkg.dev` then `gcloud auth print-access-token \| helm registry login -u oauth2accesstoken --password-stdin us-docker.pkg.dev` |
@@ -113,11 +113,15 @@ Log back in as **admin-user** to restore full access.
 ## Repository layout
 
 ```
-install/      01–07 numbered install scripts + env.sh version pins
-keycloak/     K8s manifests for Keycloak + PostgreSQL
-agents/       pre-scaffolded ADK dice-roll agent (myagent)
-mcp/          pre-scaffolded echo MCP server (myecho-mcp)
-k8s/          Runtime resource + AccessPolicy
-scripts/      port-forward.sh, get-urls.sh
-docs/         future RFE: registry-as-MCP-server
+install/            01–07 numbered install scripts + env.sh version pins
+keycloak/           K8s manifests for Keycloak + PostgreSQL
+agents/             pre-scaffolded ADK dice-roll agent (myagent)
+mcp/                pre-scaffolded echo MCP server (myecho-mcp)
+agentregistry/      AgentRegistry CRs (Runtime, Deployment) — applied via /v0/apply, not kubectl
+  runtimes/         ar.dev/v1alpha1 Runtime resources
+  deployments/      ar.dev/v1alpha1 Deployment resources
+k8s/                Pure Kubernetes CRs applied via kubectl
+  access-policies/  policy.kagent-enterprise.solo.io AccessPolicy resources
+scripts/            port-forward.sh, get-urls.sh
+docs/               discoveries, auth/platform notes, future RFEs
 ```

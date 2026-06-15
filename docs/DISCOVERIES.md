@@ -57,22 +57,23 @@ type kubernetesRuntimeSettings struct {
 }
 ```
 
-**In-cluster deployment (our case):** When the agentregistry server runs inside the same cluster as kagent, `spec.config` can be **empty** — the server uses its ambient in-cluster REST config. No `endpoint` field exists.
-
-**Correct `k8s/runtime-kagent.yaml`:**
+**Correct `agentregistry/runtimes/kagent.yaml`:**
 ```yaml
 apiVersion: ar.dev/v1alpha1
 kind: Runtime
 metadata:
   name: kagent
-  namespace: agentregistry-system
 spec:
-  type: Kubernetes
+  type: Kagent
+  telemetryEndpoint: http://agentregistry-enterprise-telemetry-collector.agentregistry-system.svc.cluster.local:4318
+  config:
+    kagentUrl: http://kagent-controller.kagent:8083
+    namespace: kagent
 ```
 
-This is applied with `arctl apply -f k8s/runtime-kagent.yaml`, NOT with `kubectl apply`.
+This is applied with `arctl apply -f agentregistry/runtimes/kagent.yaml`, NOT with `kubectl apply`. The resource has no `metadata.namespace` — it is stored in the AgentRegistry default namespace; adding a namespace breaks runtimeRef resolution in Deployment resources.
 
-**The design doc placeholder `spec.config.endpoint: http://kagent.<NS>.svc.cluster.local:<PORT>` is incorrect.** There is no `endpoint` key in the Kubernetes runtime config struct.
+**Earlier incorrect discovery:** `spec.type: Kubernetes` appeared to work (the server accepted it) but is not the correct type for kagent. The correct type is `Kagent`. The `config.namespace` field (`kagent`) controls which Kubernetes namespace workloads are deployed into — without it, workloads land in `agentregistry-system` instead of `kagent`.
 
 ---
 
@@ -234,7 +235,7 @@ This is correct — no change needed.
 
 | File | Change |
 |------|--------|
-| `k8s/runtime-kagent.yaml` | `spec.type: Kubernetes` (not `kagent`); no `spec.config.endpoint`; applied via `arctl`, not `kubectl` |
+| `agentregistry/runtimes/kagent.yaml` | `spec.type: Kagent`; `config.kagentUrl` + `config.namespace: kagent` + `telemetryEndpoint`; no metadata.namespace; applied via `arctl`, not `kubectl` |
 | `k8s/access-policies/developers-policy.yaml` | Use `policy.kagent-enterprise.solo.io/v1alpha1`; use `spec.action`, `spec.from.subjects`, `spec.targetRef`; move to `kagent` namespace |
 | `install/03-install-kagent-enterprise.sh` | Add CRD chart install step before main chart |
 | `install/04-install-agentregistry.sh` | Add `--set oidc.superuserRole="admins"` |

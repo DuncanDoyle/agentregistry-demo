@@ -2,73 +2,99 @@
 
 ---
 
-## 1. arctl CLI / server version mismatch
+## 1. arctl CLI / server version mismatch — RESOLVED
 
-**Status:** Workaround in place
+**Resolution:** arctl moved to CalVer in v2026.6.0, matching the server's versioning scheme. The old `get-arctl` script installed v0.3.3 (SemVer, pre-rewrite), which was missing `apply`, `login`, `deploy` and other commands entirely.
 
-**Problem:** arctl v0.3.3 (April 2026) is out of sync with the AgentRegistry server v2026.5.4 (May 2026). Specifically:
-
-- `arctl agent publish` and `arctl mcp publish` call API endpoints that no longer exist on the server. The server has no `POST /v0/agents` — publishing goes via `POST /v0/apply` with an `ar.dev/v1alpha1` YAML body.
-- `arctl login` does not exist. Authentication is token-based via the `ARCTL_API_TOKEN` environment variable.
-
-**Current workaround:** `install/05-publish-catalog.sh` obtains a Keycloak token directly and calls `POST /v0/apply` via curl, bypassing arctl entirely for publish operations.
-
-**Why the server is ahead:** The `get-arctl` install script confirmed v0.3.3 is already the latest published release. The server was updated in May 2026 but the CLI update has not been published yet. The server itself prints "Server version is newer than CLI version. Consider updating the CLI."
-
-**Follow-up:** Build arctl from source and test against the running server.
-
+Install the correct version:
 ```bash
-git clone https://github.com/agentregistry-dev/agentregistry
-cd agentregistry
-# arctl source is in cmd/cli
-make build-cli        # check Makefile for the exact target
-# or:
-go build -o arctl ./cmd/cli
+curl -sSL https://storage.googleapis.com/agentregistry-enterprise/install.sh | ARCTL_VERSION=v2026.6.0 sh
+export PATH=$HOME/.arctl/bin:$PATH
 ```
 
-Once a working arctl build is available:
-- Replace the `curl POST /v0/apply` calls in `05-publish-catalog.sh` with the appropriate arctl commands
-- Verify `arctl deployments create` works for script 06 (it may have the same version issue)
-- Check whether `arctl agent list` and `arctl mcp list` work correctly (read paths likely unaffected)
+The install scripts (`05-publish-catalog.sh`, `06-deploy-to-kagent.sh`) currently bypass arctl and call `POST /v0/apply` via curl directly. This works fine. If you want to switch to arctl commands, v2026.6.0 supports `arctl apply`, `arctl user login`, and `arctl runtime setup` — but the curl approach has been tested and is reliable.
 
 ---
 
-## 2. MCP server transport for containerized deployment
+## 2. MCP server transport for containerized deployment — RESOLVED
 
-**Status:** Unverified — may not work
-
-**Problem:** `mcp/myecho-mcp/mcp.yaml` registers the MCP server with `transport.type: stdio`. Stdio transport requires the MCP client to spawn the server as a subprocess and communicate via stdin/stdout. For a server running as a separate Kubernetes pod, this does not work across pod boundaries — inter-pod communication requires HTTP/SSE or streamable-HTTP transport.
-
-**Unknown:** Whether kagent runs MCP servers as sidecars within the agent pod (where stdio would work) or as separate pods (where it wouldn't). This needs to be tested when the full deploy flow is exercised.
-
-**Follow-up:** Run the full demo end-to-end (scripts 05–07), open a chat session in the AgentRegistry UI, and verify:
-1. The `echo` tool from `myecho-mcp` is invoked by `myagent`
-2. The trace shows a successful MCP tool call
-
-If stdio doesn't work, change `mcp.yaml` transport to `streamable-http` or `sse` and update `mcp/myecho-mcp/myecho/server.py` to call `mcp.run(transport="sse")` (or `"streamable-http"`) and expose port 8000.
+**Resolution:** kagent runs MCP servers as co-located pods (one per agent deployment) and injects an agentgateway sidecar that bridges stdio to HTTP on localhost:3000. Separate pod boundaries are not an issue — the stdio transport works because agentgateway handles the cross-pod communication transparently. See `docs/platforms.md` section 5 for the full explanation.
 
 ---
 
-## 3. GOOGLE_API_KEY injection for deployed agent
+## 3. GOOGLE_API_KEY injection for deployed agent — RESOLVED (with caveat)
 
-**Status:** Unverified
+**Resolution:** The `DeploymentSpec.env` map in the `ar.dev/v1alpha1 / Deployment` resource handles env injection. The deployment YAML passes `GOOGLE_API_KEY` via `spec.env` as a plain literal string; AgentRegistry includes it in the generated kagent Agent CR, and kagent injects it into the pod at runtime.
 
-**Problem:** `agents/myagent/agent.yaml` previously included an `env` block with a `secretKeyRef` for `GOOGLE_API_KEY`. The real `AgentSpec` schema has no `env` field — environment variable injection is not part of the catalog entry. It is unclear how the GOOGLE_API_KEY is passed to the running `myagent` pod.
-
-**Follow-up:** When testing the full deploy flow, check whether:
-1. kagent picks up the `google-api-key` Secret from the kagent namespace automatically
-2. Or whether the deployment step (`arctl deployments create` / script 06) needs to pass env vars explicitly via `--env`
-3. Or whether the secret needs to be referenced in the kagent `Agent` CRD directly
+**Caveat:** The `google-api-key` Kubernetes Secret created in script 06 (and demo walkthrough step 6) is never actually consumed. The `spec.env` field is defined in the OpenAPI spec as `map[string]string` — plain key/value pairs only, no secretRef support. The secret creation step is a leftover and should be removed from both the install script and the demo walkthrough. See item 7 below for the follow-up feature request.
 
 ---
 
-## 4. arctl deployments create — untested
+## 4. arctl deployments create — RESOLVED
 
-**Status:** Not yet run
+**Resolution:** Script 06 uses `POST /v0/apply` with an `ar.dev/v1alpha1 / Deployment` YAML directly, which works correctly. No need for `arctl deployments create`. See `docs/platforms.md` section 4 for what the Deployment CR does.
 
-**Script 06** (`06-deploy-to-kagent.sh`) uses `arctl deployments create` to deploy catalog entries to kagent. The `GET /v0/deployments` endpoint exists on the server, but `POST /v0/deployments` has not been tested. Given the publish mismatch, this may also need a direct API call.
+---
 
-**Follow-up:** Run script 06 and check whether `arctl deployments create myagent --type agent` works, or whether it needs the same curl workaround as the publish step.
+## 6. Virtual runtime — purpose unconfirmed
+
+**Status:** Inference only; docs page returns 404
+
+`virtual-default` (type `Virtual`) is the only runtime seeded at server startup. It has no config — no endpoint, no namespace, nothing. Our working hypothesis:
+
+- **Kagent** = full lifecycle management. AgentRegistry deploys the agent as a Kubernetes workload via the kagent controller and manages its lifecycle.
+- **Virtual** = catalog-only registration for agents that are already running externally. AgentRegistry handles discovery, routing, and RBAC but does not manage the deployment. You'd point it at an existing A2A-compatible endpoint.
+
+Supporting evidence: `virtual-default` has zero config (nothing to deploy to), is always available (seeded at startup), and the AgentRegistry server exposes an MCP endpoint on port 31313 (seen in startup logs) which likely serves agents registered against the Virtual runtime.
+
+**Follow-up:** Find documentation or source that confirms what `type: Virtual` means and whether it supports registering an existing A2A endpoint. Also check what `type: Local` and `type: Kubernetes` do — the quickstart docs mention `kubernetes-default` and `local` as default runtimes, but only `virtual-default` is seeded in our server version.
+
+---
+
+## 8. kagent OBO/STS setup — RESOLVED
+
+**Resolution:** kagent requires a pre-existing Kubernetes secret named `jwt` in its namespace containing an RSA private key. The controller's `obo-jwt` reconciler watches for this secret and uses the key to sign On-Behalf-Of tokens so agents can act on behalf of the authenticated user. Without the secret the obo-jwt handler never loads a key and all A2A chat requests fail with `"obo token handler not ready"`.
+
+The fix is a one-time `kubectl create secret` before or after the helm install — see `install/03-install-kagent-enterprise.sh`. The controller logs `"updated OBO signing key"` on startup once the secret exists.
+
+**Why we missed it:** Our install script was written from the helm chart values alone. The `jwt` secret prerequisite is only documented in the quickstart guide (https://docs.solo.io/agentregistry/latest/quickstart/kagent/), not in the chart itself.
+
+**Dead ends explored before finding the fix:**
+- `skipOBO: true` under `oidc:` in the kagent helm values — sets `SKIP_OBO=true` in the `kagent-enterprise-config` configmap, but `skipOBO` is nested under `oidc:` in the chart schema (not top-level). Setting it top-level is silently ignored.
+- AgentRegistry `"Token provider: disabled (encryption key not set)"` log — related but separate; the AgentRegistry STS is a different component from kagent's OBO JWT handler.
+
+---
+
+## 7. AgentRegistry Deployment secretRef support — missing feature
+
+**Status:** Confirmed missing; follow-up needed
+
+The `spec.env` field in the `ar.dev/v1alpha1 / Deployment` API is a plain `map[string]string`. Verified via `GET /openapi.yaml`:
+
+```yaml
+env:
+  additionalProperties:
+    type: string
+  type: object
+```
+
+There is no way to reference a Kubernetes Secret from a Deployment — values must be literal strings. This means API keys, credentials, and other secrets passed through `spec.env` are stored as plaintext in AgentRegistry's datastore and written verbatim into the generated kagent Agent CR.
+
+**Why this matters:** Any operator deploying agents to production needs to manage secrets securely. Without secretRef support, teams are forced to either (a) pass secrets as plaintext env vars through AgentRegistry, or (b) bypass AgentRegistry entirely and patch the kagent CR manually after deployment — both are unacceptable for production use.
+
+**What good looks like:** `spec.env` should support a secretRef variant alongside literal values, e.g.:
+
+```yaml
+env:
+  GOOGLE_API_KEY:
+    secretRef:
+      name: google-api-key
+      key: GOOGLE_API_KEY
+```
+
+AgentRegistry would then translate this into a proper `valueFrom.secretKeyRef` in the generated kagent Agent CR instead of embedding the raw value.
+
+**Follow-up:** Raise this with the AgentRegistry team / file a feature request. Check whether `spec.runtimeConfig` or another field already provides an escape hatch for this.
 
 ---
 
@@ -79,3 +105,15 @@ If stdio doesn't work, change `mcp.yaml` transport to `streamable-http` or `sse`
 Task 7 (post-install schema discovery) included OIDC token validation steps that were skipped because Keycloak was not yet installed. The token claim structure has since been partially verified (we confirmed `groups` and dual `aud` claims during the "Account is not fully set up" debugging), but a full end-to-end token validation against both AgentRegistry and kagent has not been done.
 
 **Follow-up:** After a complete install run (scripts 01–07), run the token validation steps from `docs/auth.md` section 5 to confirm both services accept the tokens correctly.
+
+---
+
+## 9. `arctl init mcp` generates incorrect schema — open
+
+**Status:** Active workaround in place (`docs/demo-walkthrough-manual.md` step 8)
+
+`arctl init mcp` scaffolds an `mcp.yaml` using `spec.source.package.origin.type`/`origin.identifier` nesting and HTTP transport, but the server API requires flat `spec.source.package.registryType`/`identifier` fields and stdio transport. The scaffolded file fails validation with `registryType: required field missing; identifier: required field missing`.
+
+**Workaround:** The demo walkthrough overwrites the scaffolded file with a heredoc containing the correct schema. When this bug is fixed upstream, the workaround reduces to a simple `sed` on the image name (same as the agent step).
+
+**Follow-up:** File a bug against arctl and link it here. Remove the workaround from the walkthrough once a fixed arctl version is available.

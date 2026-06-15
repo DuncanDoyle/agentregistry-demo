@@ -16,7 +16,33 @@ fi
 echo "    Keycloak IP: $KEYCLOAK_IP"
 export KEYCLOAK_IP
 
-echo "==> Applying AccessPolicy for developers group"
+# --- Layer 1: AgentRegistry AccessPolicy ---
+# Controls catalog visibility (registry:read) and chat invocation (runtime:invoke)
+# in AgentRegistry itself.  Without this, non-admin users see nothing at all.
+# Applied via the AgentRegistry /v0/apply API using an admin token.
+
+echo "==> Obtaining AgentRegistry admin token"
+KEYCLOAK_ISSUER="http://${KEYCLOAK_IP}:8080/realms/agentregistry"
+ARCTL_API_TOKEN=$(curl -sf "${KEYCLOAK_ISSUER}/protocol/openid-connect/token" \
+  -d "grant_type=password&client_id=ar-cli-password&username=admin-user&password=password" \
+  | jq -r '.access_token')
+if [[ -z "$ARCTL_API_TOKEN" ]]; then
+  echo "ERROR: Failed to obtain admin token from Keycloak" >&2
+  exit 1
+fi
+
+echo "==> Applying AgentRegistry AccessPolicy for developers group"
+curl -sf -X POST http://localhost:12121/v0/apply \
+  -H "Authorization: Bearer $ARCTL_API_TOKEN" \
+  -H "Content-Type: application/yaml" \
+  --data-binary @"$ROOT_DIR/agentregistry/access-policies/developers-policy.yaml"
+echo ""
+
+# --- Layer 2: kagent AccessPolicy ---
+# Controls which agents dev-user can invoke at the kagent runtime level.
+# Applied via kubectl — this is a kagent-native CRD, not an AgentRegistry resource.
+
+echo "==> Applying kagent AccessPolicy for developers group"
 envsubst < "$ROOT_DIR/k8s/access-policies/developers-policy.yaml" | kubectl apply -n "$KAGENT_NAMESPACE" -f -
 
 echo ""

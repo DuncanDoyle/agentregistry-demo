@@ -62,10 +62,11 @@ curl -s -H "Authorization: Bearer $TOKEN" http://localhost:12121/v0/mcpservers \
       delete_resource "/v0/mcpservers/$name_tag" "mcpserver/$name_tag"
     done
 
-echo "==> Deleting runtimes (skipping built-ins: kubernetes-default, local, virtual-default)"
-# The AgentRegistry server creates kubernetes-default, local, and virtual-default at startup.
-# Deleting them requires a server restart to restore — skip them.
-BUILTIN_RUNTIMES="kubernetes-default local virtual-default"
+echo "==> Deleting runtimes (skipping: virtual-default, kagent)"
+# Only virtual-default is seeded at server startup. The kagent runtime is registered
+# by install/06-deploy-to-kagent.sh and represents infrastructure, not catalog content —
+# skip it here so a catalog reset does not require re-running the full deploy script.
+BUILTIN_RUNTIMES="virtual-default kagent"
 curl -s -H "Authorization: Bearer $TOKEN" http://localhost:12121/v0/runtimes 2>/dev/null \
   | jq -r '.items[]?.metadata.name' \
   | while read -r name; do

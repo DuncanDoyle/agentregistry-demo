@@ -1,0 +1,24 @@
+apiVersion: ar.dev/v1alpha1
+kind: AccessPolicy
+metadata:
+  name: developers
+spec:
+  description: "Read catalog, invoke myagent only"
+  principals:
+    - kind: Role
+      name: developers
+  rules:
+    - actions:
+        - "registry:read"
+      resources:
+        - kind: agent
+          name: "*"
+        - kind: server
+          name: "*"
+        - kind: runtime
+          name: "*"
+    - actions:
+        - "runtime:invoke"
+      resources:
+        - kind: agent
+          name: myagent

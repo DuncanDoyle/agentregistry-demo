@@ -136,7 +136,81 @@ This is the most common point of confusion. They share a name but are entirely d
 
 ---
 
-## 4. The Agent Workloads
+## 4. The AgentRegistry Deployment CR
+
+`ar.dev/v1alpha1 / Deployment` is the AgentRegistry resource that instructs AgentRegistry to start a catalog entry on a specific runtime. It is the bridge between the catalog and the runtime layer.
+
+```yaml
+apiVersion: ar.dev/v1alpha1
+kind: Deployment
+metadata:
+  name: myagent
+spec:
+  targetRef:
+    kind: Agent
+    name: myagent          # must already exist in the catalog
+  runtimeRef:
+    kind: Runtime
+    name: kagent   # registered by script 06; points to the in-cluster kagent runtime
+  env:
+    GOOGLE_API_KEY: "..."  # injected into the workload pod at deploy time
+```
+
+**What happens when AgentRegistry processes this resource:**
+
+1. AgentRegistry resolves the `targetRef` — reads the `Agent` catalog entry from PostgreSQL (image, framework, MCP dependencies, model spec).
+2. AgentRegistry resolves the `runtimeRef` — reads the `Runtime` record to find the target runtime (in our case, the in-cluster kagent controller).
+3. AgentRegistry translates the catalog entry into a kagent-native CR (`agents.kagent.dev / Agent`, type `BYO`) and applies it in the `kagent` namespace via the runtime's Kubernetes connection.
+4. The kagent controller watches for new `agents.kagent.dev` CRs, creates the pod, and manages its lifecycle.
+5. AgentRegistry polls kagent for workload status and surfaces it in the **Instances** UI view.
+
+The `Deployment` resource is stored in AgentRegistry's PostgreSQL (not in Kubernetes etcd). It is applied via `POST /v0/apply` with a Bearer token, not via `kubectl apply`.
+
+**Relationship to `arctl deploy`:** In principle, `arctl deploy myagent --runtime kagent` would create this `Deployment` record on your behalf. In practice, our version of `arctl` (v0.3.3) does not have this command, so we POST the YAML directly via `install/06-deploy-to-kagent.sh`.
+
+---
+
+## 5. How MCP Servers Are Deployed and Wired to Agents
+
+### Two deployment patterns
+
+The MCP spec supports two transport models, and kagent supports both:
+
+**Co-located / stdio (what this demo uses)**
+The MCP server runs as a separate pod alongside the agent. Communication is over stdio (stdin/stdout), bridged by the agentgateway sidecar to HTTP on `localhost:3000`. Each agent deployment gets its own private MCP server instance. This mirrors the original MCP pattern — what Claude Desktop does with local tools.
+
+**Remote / HTTP**
+The MCP server runs as a standalone service reachable over the network via SSE or Streamable HTTP (the MCP 2025-11-25 spec's primary transport for multi-client use). Multiple agents connect to the same server. kagent supports this via the `remotemcpservers.kagent.dev` CRD. Use this for shared tool sets (databases, ticketing systems, APIs) that multiple agents should share without spinning up a copy per agent.
+
+### What gets created when you deploy an agent with MCP dependencies
+
+When AgentRegistry processes the `myagent` Deployment, it sees `spec.mcpServers` in the Agent catalog entry. For each MCP dependency it creates a **dedicated kagent MCPServer CR** named `<mcp-name>-<agent-name>` (e.g. `myecho-mcp-myagent`), annotated with `aregistry.ai/deployment-id: <agent-name>`.
+
+This results in two MCPServer CRs in this demo:
+
+| CR name | Created by deployment | Purpose |
+|---------|-----------------------|---------|
+| `myecho-mcp-myecho-mcp` | the `myecho-mcp` Deployment | standalone deployment of the MCP server itself |
+| `myecho-mcp-myagent` | the `myagent` Deployment | dedicated instance co-located with myagent |
+
+The agent uses the dedicated instance (`myecho-mcp-myagent`). The standalone instance (`myecho-mcp-myecho-mcp`) is created by the explicit MCP Deployment and could serve other agents or direct invocations.
+
+### kagent does not call AgentRegistry at runtime
+
+This is an important boundary. When AgentRegistry translates a Deployment into kagent CRs, it reads the MCP server catalog entry from its own PostgreSQL and writes the full image reference directly into the generated `MCPServer` CR (`spec.deployment.image`). By the time kagent sees the CR, it is entirely self-contained — kagent pulls the container image directly from the container registry (Docker Hub in this demo) and has no awareness of AgentRegistry at runtime.
+
+```
+AgentRegistry  →  reads MCPServer catalog entry (image, runtimeArgs, transport)
+               →  writes fully-resolved kagent MCPServer CR to Kubernetes
+kagent         →  sees CR, pulls image from Docker Hub, starts pod
+               (never calls AgentRegistry again)
+```
+
+AgentRegistry is the translator. kagent is the executor. The two platforms only interact at deploy time via the Kubernetes API.
+
+---
+
+## 6. The Agent Workloads
 
 The actual agent code runs as plain Kubernetes pods in the `kagent` namespace, managed by the kagent controller.
 
@@ -179,21 +253,26 @@ Catalog now shows myagent. No workload running yet.
 ### Deploying from catalog to kagent
 
 ```
-Developer runs: arctl deploy myagent --runtime kagent
+Developer runs: install/06-deploy-to-kagent.sh
+  (posts agentregistry/deployments/myagent-deployment.yaml to /v0/apply)
 
-arctl → AgentRegistry: "deploy myagent to kagent runtime"
+curl → POST http://localhost:12121/v0/apply
+        Authorization: Bearer <admin-user JWT>
+        Body: ar.dev/v1alpha1 / Deployment resource
 
-AgentRegistry → reads Agent catalog entry from PostgreSQL
-              → reads Runtime record for kagent
-              → creates kagent Agent CR (BYO) in Kubernetes:
-                  kubectl apply -n kagent -f <generated-agent-cr>
+AgentRegistry → stores Deployment record in PostgreSQL
+              → reads Agent catalog entry (image, framework, MCP deps)
+              → reads Runtime record (kubernetes-default → in-cluster kagent)
+              → translates to kagent Agent CR (type: BYO) with env injected
+              → applies kagent Agent CR: kubectl apply -n kagent -f <generated>
 
 kagent controller → watches agents.kagent.dev
                   → sees new Agent CR
                   → creates pod: myagent container
                   → pod pulls image, starts ADK server on :8080
 
-AgentRegistry UI → shows myagent as Running in Instances view
+AgentRegistry UI → polls kagent for pod status
+                → shows myagent as Running in Instances view
 ```
 
 ### User invokes an agent (chat)

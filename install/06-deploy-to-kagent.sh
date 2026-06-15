@@ -53,27 +53,20 @@ registry_apply() {
   echo "    $label: $(echo "$response" | jq -r '.results[0].name // "applied"' 2>/dev/null)"
 }
 
-# Create the google-api-key secret in the kagent namespace.
-# The Deployment spec references this via spec.env; kagent injects it into the agent pod.
-echo "==> Creating google-api-key secret in $KAGENT_NAMESPACE"
-kubectl create secret generic google-api-key \
-  --namespace="$KAGENT_NAMESPACE" \
-  --from-literal=GOOGLE_API_KEY="$GOOGLE_API_KEY" \
-  --dry-run=client -o yaml | kubectl apply -f -
+# Register the kagent Runtime resource with AgentRegistry.
+# Only virtual-default is seeded at server startup; the Kubernetes runtime must be
+# explicitly registered. This step is idempotent — safe to re-run.
+echo "==> Registering kagent runtime with AgentRegistry"
+registry_apply "$ROOT_DIR/agentregistry/runtimes/kagent.yaml" "runtime/kagent"
 
-# Register the kagent runtime with AgentRegistry.
-# Runtime is an ar.dev/v1alpha1 resource stored in the agentregistry server DB.
-# It MUST be applied via POST /v0/apply (NOT kubectl apply or arctl apply).
-echo "==> Registering kagent Runtime with AgentRegistry"
-registry_apply "$ROOT_DIR/k8s/runtime-kagent.yaml" "runtime/kagent"
-
-# Create Deployment resources: AgentRegistry instructs kagent to start the workloads.
+# Create Deployment resources: AgentRegistry translates these into kagent Agent/MCPServer
+# CRs and applies them in the kagent namespace. The kagent controller then starts the pods.
 # GOOGLE_API_KEY is injected via spec.env, expanded by envsubst before posting.
 echo "==> Deploying myagent via AgentRegistry → kagent"
-registry_apply "$ROOT_DIR/k8s/deployments/myagent-deployment.yaml" "deployment/myagent"
+registry_apply "$ROOT_DIR/agentregistry/deployments/myagent-deployment.yaml" "deployment/myagent"
 
 echo "==> Deploying myecho-mcp via AgentRegistry → kagent"
-registry_apply "$ROOT_DIR/k8s/deployments/myecho-mcp-deployment.yaml" "deployment/myecho-mcp"
+registry_apply "$ROOT_DIR/agentregistry/deployments/myecho-mcp-deployment.yaml" "deployment/myecho-mcp"
 
 echo ""
 echo "==> Deployment complete"
